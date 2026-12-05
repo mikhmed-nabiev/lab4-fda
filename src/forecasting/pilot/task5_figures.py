@@ -9,6 +9,7 @@ import numpy as np
 
 from src.forecasting.physical.collection import fit_frozen_graph
 from src.forecasting.physical.equation import reachable_nodes
+from src.forecasting.pilot.final_visualization import _graph as _rename_graph
 from src.forecasting.pilot.notebook_figures import (
     BLUE,
     COHORT_NAMES,
@@ -23,7 +24,6 @@ from src.forecasting.pilot.notebook_figures import (
     YEOH,
     _axis,
     _case,
-    _graph,
     _make,
     _saved,
     _scientific,
@@ -39,6 +39,11 @@ from src.observations import Observation
 def saved_results():
     """Read the frozen evaluation ledger."""
     return json.loads((OUTPUT / "results.json").read_text())
+
+
+def _graph(record):
+    """Display physical coefficients using the original node-slot indices."""
+    return _rename_graph(record, parameter_symbol="w")
 
 
 def expressions(graph):
@@ -73,7 +78,10 @@ def expressions(graph):
             if op not in {"add", "subtract"}:
                 args = [
                     wrap(v)
-                    if graph.nodes[j].op in {"add", "subtract", "negate"}
+                    if (
+                        graph.nodes[j].op in {"add", "subtract", "negate"}
+                        or (op == "matmul" and graph.nodes[j].op == "gradient")
+                    )
                     and j not in definitions
                     else v
                     for v, j in zip(args, n.args)
@@ -97,7 +105,11 @@ def expressions(graph):
             value = "-" + (wrap(a) if graph.nodes[n.args[0]].args else a)
         elif op == "differentiate":
             axis, order = n.attrs["axis"], n.attrs["order"]
-            if not graph.nodes[n.args[0]].args:
+            if (
+                not graph.nodes[n.args[0]].args
+                and "_" not in a
+                and len(axis) == 1
+            ):
                 value = rf"{{{a}}}_{{{axis * order}}}"
             else:
                 value = label + wrap(a)
@@ -137,8 +149,8 @@ def _math_lines(graph):
 def _display_names(graph):
     names = {n.name: format_node_label(n)[1:-1] for n in graph.nodes if n.name}
     for name, label in list(names.items()):
-        if name.startswith("theta_"):
-            names[name.replace("theta_", "parameter_", 1)] = label
+        if name.startswith("w_"):
+            names[name.replace("w_", "parameter_", 1)] = label
         elif name.startswith("u_"):
             names[name.replace("u_", "field_", 1)] = label
     return names
@@ -191,15 +203,18 @@ def _slice(block, domain, values, frame):
 
 def _field(ax, domain, values, *, limits=None, cmap="viridis"):
     x, y = domain.coordinates[1:3]
-    return ax.imshow(
-        values,
-        extent=(x[0], x[-1], y[0], y[-1]),
-        origin="lower",
-        cmap=cmap,
-        aspect="equal",
-        clim=limits,
-        interpolation="nearest",
+    ax.set_aspect("equal")
+    return ax.pcolormesh(
+        x, y, values, shading="nearest", cmap=cmap, clim=limits
     )
+
+
+def _axis_label(domain, index):
+    name = {"t": "Time", "stretch": "Stretch"}.get(
+        domain.axes[index], domain.axes[index]
+    )
+    unit = domain.units[index]
+    return name if unit == "1" else f"{name} ({unit})"
 
 
 def _observed(block):
@@ -208,7 +223,7 @@ def _observed(block):
     )
 
 
-def _sample(ax, observation):
+def _sample(ax, observation, quantity):
     """Use a panel suited to the first response block's measured support."""
     block = next(b for b in observation.blocks if b.role == "response")
     domain = observation.supports[block.support]
@@ -225,15 +240,21 @@ def _sample(ax, observation):
             mask=~np.isfinite(norm[cells]).all(axis=1),
             shading="gouraud",
         )
-        ax.set(xlabel="X", ylabel="Y", aspect="equal")
+        ax.set(
+            xlabel=_axis_label(domain, 1),
+            ylabel=_axis_label(domain, 2),
+            aspect="equal",
+        )
         ax.figure.colorbar(
-            im, ax=ax, shrink=0.72, pad=0.03, label="Displacement norm"
+            im, ax=ax, shrink=0.72, pad=0.03, label=f"{quantity} ({block.unit})"
         )
     elif domain.kind == "grid" and len(domain.axes) > 1:
         frame = len(values) // 2
         im = _field(ax, domain, _slice(block, domain, values, frame))
-        ax.figure.colorbar(im, ax=ax, shrink=0.72, pad=0.03)
-        ax.set(xlabel=domain.axes[1], ylabel=domain.axes[2])
+        ax.figure.colorbar(
+            im, ax=ax, shrink=0.72, pad=0.03, label=f"{quantity} ({block.unit})"
+        )
+        ax.set(xlabel=_axis_label(domain, 1), ylabel=_axis_label(domain, 2))
     else:
         x = (
             domain.coordinates[0]
@@ -242,8 +263,8 @@ def _sample(ax, observation):
         )
         ax.plot(x, values, color=TEAL, lw=1.4)
         ax.set(
-            xlabel="Time (s)" if domain.kind == "grid" else "Stretch",
-            ylabel=block.quantity,
+            xlabel=_axis_label(domain, 0),
+            ylabel=f"{quantity} ({block.unit})",
         )
         _axis(ax)
 
@@ -252,12 +273,22 @@ def samples(cohorts):
     """Draw a physical observation and its generating equations for each cohort."""
     fig = plt.figure(figsize=(13, 8.0), layout="constrained")
     outer = fig.add_gridspec(2, 2)
+    quantities = {
+        "scalar": "Temperature",
+        "acoustics": "Pressure",
+        "euler": "Density",
+        "ns": "Velocity, x component",
+        "maxwell": "Electric field, x component",
+        "plate": "Displacement norm",
+        "yeoh": "Nominal stress",
+        "rlc": "Current",
+    }
     for idx, cohort in enumerate(cohorts):
         _, _, observation, target, _ = _case(_case_id(cohort))
         tile = outer[idx // 2, idx % 2].subgridspec(1, 2, width_ratios=(1, 1.3))
         plot, label = (fig.add_subplot(tile[0, j]) for j in (0, 1))
         _title(plot, COHORT_NAMES[cohort])
-        _sample(plot, observation)
+        _sample(plot, observation, quantities[cohort])
         label.set_axis_off()
         label.text(
             0.02,
@@ -311,17 +342,22 @@ def interventions():
             :, :, len(domain.coordinates[2]) // 2
         ].T
         t, x, _ = domain.coordinates
-        im = ax.imshow(
+        im = ax.pcolormesh(
+            t,
+            x,
             values,
-            origin="lower",
-            aspect="auto",
-            extent=(t[0], t[-1], x[0], x[-1]),
+            shading="nearest",
             cmap="coolwarm",
             clim=(-limit, limit),
         )
         _title(ax, title, _math_lines(truth[id_]))
-        ax.set(xlabel="Time", ylabel="Position" if id_ == ids[0] else "")
-    fig.colorbar(im, ax=list(axes.flat), shrink=0.8, label="Field value")
+        ax.set(
+            xlabel=_axis_label(domain, 0),
+            ylabel=_axis_label(domain, 1) if id_ == ids[0] else "",
+        )
+    fig.colorbar(
+        im, ax=list(axes.flat), shrink=0.8, label="Displacement (normalized)"
+    )
     return fig
 
 
@@ -416,7 +452,7 @@ def failure_panel():
     forecast, _, obs, target, _ = _case(PLATE)
     fig, axes = _make(1, 2, (12.5, 4.7))
     left, right = axes[0]
-    _sample(left, obs)
+    _sample(left, obs, "Displacement norm")
     _title(left, "Plate · observed final load")
     left.annotate(
         _math_lines(ExpressionDAG.from_dict(target["graph"])),
@@ -431,9 +467,9 @@ def failure_panel():
     right.set_axis_off()
     _title(right, "Plate decoding failed at all eight steps")
     notes = {
-        "add": r"$s_{17}+\mathbf{T}_{12}$ adds a scalar to a $3\times3$ tensor.",
-        "constitutive_derivative": r"$\partial W/\partial\mathbf{F}$ requires scalar energy and an independent matrix.",
-        "matmul": r"$\mathbf{A}\mathbf{B}$ has incompatible operand shapes.",
+        "add": r"Addition combines a scalar and a $3\times3$ matrix.",
+        "constitutive_derivative": r"$\partial W/\partial\mathbf{F}$ received a matrix for energy $W$.",
+        "matmul": r"Matrix multiplication receives a scalar and a $3\times3$ matrix.",
     }
     for y, (steps, error) in zip(
         (0.95, 0.73, 0.51, 0.29),
@@ -490,7 +526,7 @@ def results():
         (
             axes[0, 1],
             {
-                "Estimated": "with_estimates",
+                "Parameter estimates": "with_estimates",
                 "Response NMSE ≤ 0.1": "all_good_response",
             },
             "Physical fitting and response",
@@ -548,7 +584,9 @@ def results():
                 values,
                 height=0.20,
                 color=(BLUE, TEAL, COPPER)[j],
-                label=key.title().replace("_", " "),
+                label="Inconclusive"
+                if key == "uncertain"
+                else key.title().replace("_", " "),
             )
         ax.set(yticks=y + 0.13, yticklabels=COHORT_NAMES.values(), xlim=limit)
         ax.invert_yaxis()
@@ -574,7 +612,12 @@ def results():
             for c in COHORT_NAMES
         ]
         ax.barh(
-            y, counts, left=base, height=0.52, color=color, label=key.title()
+            y,
+            counts,
+            left=base,
+            height=0.52,
+            color=color,
+            label="Inconclusive" if key == "uncertain" else key.title(),
         )
         base += counts
     ax.set(
@@ -584,7 +627,7 @@ def results():
     )
     ax.invert_yaxis()
     _axis(ax, "x")
-    _title(ax, "Lab 2 decisions for assessed terms")
+    _title(ax, "Recorded Lab 2 term outcomes")
     ax = axes[2, 1]
     for j, (kind, measure, color) in enumerate(
         (("preserving", "equal", TEAL), ("structural", "changed", COPPER))
@@ -600,11 +643,21 @@ def results():
             ratios,
             height=0.22,
             color=color,
-            label=f"{kind.title()} · {measure}",
+            label=(
+                "Preserving: same graph"
+                if kind == "preserving"
+                else "Changing: different graphs"
+            ),
         )
         for i, p in enumerate(cohort_pairs):
             if p is None:
-                ax.text(0.01, i + j * 0.24, "No pairs", va="center", fontsize=8)
+                ax.text(
+                    0.01,
+                    i + j * 0.24,
+                    "No structure-changing pairs",
+                    va="center",
+                    fontsize=8,
+                )
     ax.set(
         yticks=y + 0.12,
         yticklabels=COHORT_NAMES.values(),
@@ -620,10 +673,10 @@ def results():
     return fig
 
 
-def _parameter_notes(parameters, graph):
+def _parameter_notes(fit, graph):
     labels = _display_names(graph)
     notes = []
-    for name, value in parameters.items():
+    for name, value in fit["parameters"].items():
         if np.isscalar(value):
             key = name.removesuffix(" mean")
             mark = (
@@ -634,7 +687,11 @@ def _parameter_notes(parameters, graph):
             value_text = f"{value:.4g}"
             if "e" in value_text:
                 value_text = _scientific(value)
-            notes.append("$" + rf"{mark}={value_text}" + "$")
+            status = fit["parameter_status"].get(name)
+            if status == "sign_ambiguous":
+                mark = rf"|{mark}|"
+            suffix = " (fixed)" if status == "fixed" else ""
+            notes.append("$" + rf"{mark}={value_text}" + "$" + suffix)
     return ", ".join(notes)
 
 
@@ -678,7 +735,14 @@ def physical_example(cohort):
     )
     decisions = row["criterion"]["decisions"]
     criterion = (
-        ", ".join(dict.fromkeys(d["decision"] for d in decisions))
+        ", ".join(
+            dict.fromkeys(
+                "inconclusive"
+                if d["decision"] == "uncertain"
+                else d["decision"]
+                for d in decisions
+            )
+        )
         or "no supported restriction"
     )
     notes.text(
@@ -686,8 +750,8 @@ def physical_example(cohort):
         0.98,
         "Target\n"
         + _math_lines(truth)
-        + "\n\nFitted parameters\n"
-        + _parameter_notes(fit["parameters"], graph).replace(", ", "\n", 2)
+        + "\n\nPhysical coefficients\n"
+        + _parameter_notes(fit, graph).replace(", ", "\n", 2)
         + f"\n\nSuffix NMSE {fit['reconstruction_nmse']:.3g}\nLab 2 · {criterion}",
         va="top",
         fontsize=10,
@@ -709,7 +773,7 @@ def physical_example(cohort):
         for p, (panel, title) in enumerate(
             zip(
                 (measured, model, delta),
-                ("Observed", "Predicted", "Prediction − observation"),
+                ("Observed", "Reconstructed", "Reconstruction − observation"),
             )
         ):
             im = _field(
@@ -721,17 +785,24 @@ def physical_example(cohort):
             )
             _title(plots[p], title)
             plots[p].set(
-                xlabel=domain.axes[1], ylabel=domain.axes[2] if p == 0 else ""
+                xlabel=_axis_label(domain, 1),
+                ylabel=_axis_label(domain, 2) if p == 0 else "",
             )
             if p == 1:
-                fig.colorbar(im, ax=plots[:2], shrink=0.82)
+                fig.colorbar(im, ax=plots[:2], shrink=0.82, label=block.unit)
             elif p == 2:
-                fig.colorbar(im, ax=plots[p], shrink=0.82)
+                fig.colorbar(im, ax=plots[p], shrink=0.82, label=block.unit)
         coordinate = domain.coordinates[0][frame]
-        component = " · first component" if block.value_shape else ""
+        quantity = {
+            "scalar": "Wave displacement",
+            "acoustics": "Pressure",
+            "euler": "Density",
+            "ns": "Velocity, x component",
+            "maxwell": "Electric field, x component",
+        }[cohort]
         plane = " · central z plane" if len(domain.axes) == 4 else ""
         fig.suptitle(
-            f"{block.quantity}{component}{plane} · suffix frame t = {coordinate:.3g}",
+            f"{quantity}{plane} · suffix time {coordinate:.3g} ({domain.units[0]})",
             fontsize=10,
         )
     else:
@@ -748,10 +819,10 @@ def physical_example(cohort):
             ax.plot(x, observed, color=INK, lw=1, label="Measured")
         else:
             ax.plot(x, observed, "o", color=INK, ms=3, label="Measured")
-        ax.plot(x, predicted, "--", color=TEAL, lw=1.4, label="Predicted")
+        ax.plot(x, predicted, "--", color=TEAL, lw=1.4, label="Reconstructed")
         ax.set(
-            xlabel="Time (s)" if cohort == "rlc" else "Stretch",
-            ylabel=block.quantity,
+            xlabel=_axis_label(domain, 0),
+            ylabel=f"{block.quantity} ({block.unit})",
         )
         ax.legend(frameon=False, fontsize=9, loc="best")
         _axis(ax)
@@ -770,7 +841,10 @@ def wave_reduction():
         axes.flat,
         (primary, reduced),
         (row["fit"], record["fit"]),
-        ("Primary · includes damping", "Lab 2 variant · damping removed"),
+        (
+            "Predicted graph · includes damping",
+            "Reduced graph · damping removed",
+        ),
         strict=True,
     ):
         layout = _draw(

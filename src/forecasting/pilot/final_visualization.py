@@ -106,13 +106,13 @@ def schematic():
     return fig
 
 
-def _graph(record):
+def _graph(record, *, parameter_symbol="theta"):
     raw = deepcopy(record)
     for n in raw["nodes"]:
         name = n.get("name", "")
         if name.startswith(("field_", "parameter_")):
             n["name"] = (
-                "u_" if name.startswith("field_") else "theta_"
+                "u_" if name.startswith("field_") else f"{parameter_symbol}_"
             ) + name.split("_")[-1]
     return ExpressionDAG.from_dict(raw)
 

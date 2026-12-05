@@ -147,9 +147,9 @@ def pipeline():
     y = 1.93
     steps = [
         (1, 1.70, "Public\nobservation"),
-        (3, 1.68, "Neural PDE\n8 hidden steps"),
-        (5, 1.66, "Graph factor\nprobabilities"),
-        (7, 1.62, "Typed\ndecoder"),
+        (3, 1.68, "Neural PDE\n8 steps"),
+        (5, 1.66, "Graph\nprobabilities"),
+        (7, 1.62, "Typed\ndecoding"),
         (9, 1.65, "Primary\ngraph"),
         (11, 1.68, "Parameter fit\nand response"),
     ]
@@ -178,55 +178,57 @@ def pipeline():
 
 def training_path():
     """Mark the differentiated path and the offline costs."""
-    fig, ax = _diagram("Training objective and gradient flow", 3.8, 3.68)
-    y = 2.55
-    for x, w, text in [
-        (1.2, 2, "Public features"),
-        (4.2, 2.15, "Neural PDE or ODE"),
-        (7.35, 2.2, "Graph probabilities"),
-        (10.65, 2.4, "Total training loss"),
+    fig, ax = _diagram("Training objective and gradient flow", 3.7, 3.7)
+    y = 2.52
+    for x, width, label in [
+        (1.1, 2.0, "Training\nobservations"),
+        (3.8, 2.1, "Neural PDE"),
+        (
+            6.6,
+            2.45,
+            r"Graph probabilities"
+            "\n"
+            r"$\boldsymbol{\Gamma}^1,\ldots,\boldsymbol{\Gamma}^8$",
+        ),
+        (10.45, 2.72, "Structural and\nauxiliary losses"),
     ]:
-        _box(ax, x, y, w, text, fc="#dbefea")
-    for left, right in [(2.25, 3.08), (5.32, 6.2), (8.5, 9.4)]:
-        _arrow(ax, (left, y), (right, y), color=TEAL)
+        _box(ax, x, y, width, label, fc="#dbefea")
+    for start, stop in [(2.14, 2.71), (4.9, 5.33), (7.87, 9.04)]:
+        _arrow(ax, (start, y), (stop, y), color=TEAL)
     ax.annotate(
         "",
-        (4.2, 2.9),
-        (10.65, 2.9),
+        (3.8, 2.89),
+        (10.45, 2.89),
         arrowprops=dict(
-            arrowstyle="-|>", color=TEAL, lw=1.6, connectionstyle="arc3,rad=.14"
+            arrowstyle="-|>", color=TEAL, lw=1.6, connectionstyle="arc3,rad=.15"
         ),
     )
     ax.text(
-        7.48,
-        3.47,
-        "Gradient updates network weights through the probability heads",
+        7.1,
+        3.45,
+        "Gradient through the graph probabilities",
         color=TEAL,
         ha="center",
         fontsize=9,
     )
-    y = 0.91
+
+    _box(ax, 2.0, 0.63, 3.6, "Offline decoding, fitting,\nand Lab 2 assessment")
     _box(
         ax,
-        1.65,
-        y,
-        2.95,
-        "Target graphs, frozen decodes\nand supported zero restrictions",
+        6.15,
+        0.63,
+        3.2,
+        "Candidate graphs and\nfixed physical and Lab 2 costs",
     )
-    _box(ax, 5.22, y, 2.7, "Numerical fits and\nLab 2 judgments")
-    _box(ax, 8.6, y, 2.30, "Fixed costs and targets")
-    _arrow(ax, (3.16, y), (3.81, y), dashed=True)
-    _arrow(ax, (6.62, y), (7.39, y), dashed=True)
-    _arrow(ax, (9.8, y), (10.5, 2.2), dashed=True)
+    _box(ax, 10.25, 0.63, 3.05, "Target graph and bindings")
+    _arrow(ax, (3.84, 0.63), (4.5, 0.63), dashed=True)
+    _arrow(ax, (6.6, 0.99), (9.45, 2.15), dashed=True)
+    _arrow(ax, (10.55, 0.99), (10.55, 2.15), dashed=True)
     ax.text(
-        1.65, 0.23, "Training data only", color=MUTED, ha="center", fontsize=9
-    )
-    ax.text(
-        7.22,
-        0.23,
-        "Dashed links carry fixed inputs. Decoding and fitting have no gradient.",
+        0.15,
+        0.03,
+        "Dashed arrows carry fixed training inputs.",
         color=MUTED,
-        ha="center",
         fontsize=9,
     )
     return fig
@@ -236,14 +238,14 @@ def graph_key_guide():
     """Draw a small heat equation and explain every graph mark."""
     g = ExpressionDAG(("t", "x"))
     u = g.symbol("u", depends_on=g.coordinates)
-    k = g.symbol("k", "parameter")
+    alpha = g.symbol("alpha", "parameter")
     left = g.operation("differentiate", u, axis="t", order=1)
     right = g.operation("laplacian", u, axes=("x",))
-    g.equation(left, g.operation("multiply", k, right))
-    fig, axes = _make(1, 2, (10, 3.1))
+    g.equation(left, g.operation("multiply", alpha, right))
+    fig, axes = _make(1, 2, (11, 3.6))
     ax, key = axes[0]
     draw_graph(ax, g)
-    _title(ax, r"One equation   $u_t=k\,\Delta_x u$")
+    _title(ax, r"Heat equation   $u_t=\alpha\,\Delta_x u$")
     key.axis("off")
     _title(key, "Graph notation")
     for i, (color, label) in enumerate(
@@ -251,10 +253,13 @@ def graph_key_guide():
             ("#dae7f5", "Field, coordinate or constant"),
             ("#ffe7b8", "Unknown coefficient"),
             ("#daf0e5", "Mathematical operation"),
-            ("#ffc88b", "Equality. The subscript is the equation number."),
+            (
+                "#ffc88b",
+                "Equality marker. The subscript is the equation number.",
+            ),
         ]
     ):
-        y = 0.86 - i * 0.133
+        y = 0.90 - i * 0.123
         key.add_patch(
             FancyBboxPatch(
                 (0.018, y - 0.028),
@@ -277,7 +282,7 @@ def graph_key_guide():
         )
     key.text(
         0.018,
-        0.272,
+        0.345,
         "Follow arrows from operand to operation.",
         transform=key.transAxes,
         color=INK,
@@ -285,16 +290,24 @@ def graph_key_guide():
     )
     key.text(
         0.018,
-        0.172,
-        "1, 2, … mark the operand order. L and R mark the two sides.",
+        0.249,
+        "1, 2, … mark operand ports. L and R mark the two roots.",
         transform=key.transAxes,
         color=INK,
         fontsize=9.5,
     )
     key.text(
         0.018,
-        0.058,
+        0.154,
         r"Binding $q_0\mapsto u$ means measurement $q_0$ observes $u$.",
+        transform=key.transAxes,
+        color=MUTED,
+        fontsize=9.5,
+    )
+    key.text(
+        0.018,
+        0.048,
+        "Faded: unreachable. Copper: newly reachable edges.",
         transform=key.transAxes,
         color=MUTED,
         fontsize=9.5,
@@ -559,7 +572,7 @@ def physical_split():
     )
     for x, w, text, color in [
         (2.48, 4.56, "Inner fit", PALE),
-        (6.4, 2.95, "Inner check\nLab 2 compares both graphs", "#f7ebdb"),
+        (6.4, 2.95, "Inner validation\nLab 2 compares both graphs", "#f7ebdb"),
         (
             9.94,
             3.85,
@@ -586,7 +599,7 @@ def physical_split():
     ax.text(
         0.2,
         0.03,
-        "The final fit uses roughly the first 65% of a trace. Plate splits by load.",
+        "The fitting prefix is about 65% of a trace, or the first three plate loads.",
         fontsize=9,
         color=MUTED,
     )

@@ -7,10 +7,8 @@ The frozen synthetic collection contains 2,575 observations in 456 groups, with 
 ## Notebooks
 
 1. [Data generation](notebooks/Lab4_Data_Generation.ipynb) summarizes the collection and replays a committed observation and its measurement intervention.
-2. [Neural PDE training](notebooks/Lab4_Neural_PDE_Training.ipynb) shows the saved learning history and validation checkpoint selection. An opt-in training cell writes a separate run under `.agents/`.
+2. [Neural PDE training](notebooks/Lab4_Neural_PDE_Training.ipynb) shows the saved learning history and validation checkpoint selection.
 3. [Final experiment](notebooks/Lab4_Neural_PDE_Final.ipynb) shows successive graph proposals, parameter fits, reconstructed responses, and held-out results by cohort.
-
-The notebooks include their executed outputs. The [presentation notes](docs/lab4_final_talk.md) follow the final notebook.
 
 ## Setup and replay
 
@@ -23,7 +21,7 @@ python -m pip install -r requirements-forecast.txt
 jupyter lab notebooks
 ```
 
-Re-execution uses `dataset/primary_v1/` and the [final results](results/collection_final_v1/). Data generation and physical reconstruction also use the original solver checkouts in `.projects/`. Set `LAB4_SOURCE_ROOT` if those checkouts live elsewhere. The optional `LAB4_ELASTICITY_SITE_PACKAGES` points to a compatible directory containing dependencies for the plate solver.
+Re-execution uses `dataset/primary_v1/` and the [final results](results/collection_final_v1/). Set `LAB4_SOURCE_ROOT` if those checkouts live elsewhere. The optional `LAB4_ELASTICITY_SITE_PACKAGES` points to a compatible directory containing dependencies for the plate solver.
 
 To execute the final notebook or run the regression suite from a shell:
 
@@ -31,8 +29,6 @@ To execute the final notebook or run the regression suite from a shell:
 jupyter nbconvert --to notebook --execute --inplace notebooks/Lab4_Neural_PDE_Final.ipynb
 python -m unittest discover -s tests
 ```
-
-The final notebook reads the frozen predictions and recomputes fitted responses for selected cases. The training notebook opens with training disabled. The regression suite also uses the saved inputs and original reference snapshots under [the archive](.archive/README.md).
 
 ## Forecast one observation
 
@@ -71,5 +67,3 @@ The graph uses the full public observation. Coefficients are fitted on a prefix,
 | [`src/forecasting/structure.py`](src/forecasting/structure.py), [`pilot/model.py`](src/forecasting/pilot/model.py), and [`pilot/decoding.py`](src/forecasting/pilot/decoding.py) | Typed graph codec, shared neural readout, and constrained decoder |
 | [`src/forecasting/physical/`](src/forecasting/physical/) | Graph-dependent parameter fitting, forward reconstruction, and Lab 2 assessment |
 | [`results/collection_final_v1/`](results/collection_final_v1/) | Neural PDE checkpoint, training log and candidate cache, predictions, fit records, and evaluation summary |
-
-See the [forecasting interfaces](docs/full_collection_interfaces.md) for entry points and failure states. The [historical comparison report](docs/final_lab4_experiment.md) and [archive](.archive/README.md) document earlier runs and benchmark comparisons. The [assignment audit](docs/final_notebook_revision.md) maps the current notebooks to Task 5.

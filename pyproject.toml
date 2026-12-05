@@ -1,0 +1,11 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 80
+extend-exclude = [".archive", ".projects", "dataset", "results"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# Notebook setup locates the project before importing its modules.
+"notebooks/*.ipynb" = ["E402"]

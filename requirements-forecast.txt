@@ -1,0 +1,14 @@
+# Verified Python 3.12 environment for notebook and forecasting.
+# Original solver repositories may need their own requirements as well.
+numpy==2.5.3
+scipy==1.18.1
+torch==2.13.0
+sympy==1.14.0
+networkx==3.7
+matplotlib==3.11.2
+pandas==3.0.6
+nbformat==5.11.1
+ipython==9.17.1
+jupyter==1.1.1
+mpmath
+zss

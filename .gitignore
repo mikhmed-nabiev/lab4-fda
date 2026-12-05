@@ -1,0 +1,17 @@
+# Python environments, caches, and notebook checkpoints
+/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Local workspace, solver checkouts, and archived experiments
+/.agents/
+/.projects/
+/.archive/
+
+# Frozen data and generated run artifacts
+/docs/
+/dataset/
+*.pdf

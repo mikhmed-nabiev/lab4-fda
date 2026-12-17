@@ -1,0 +1,513 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\topfraction}{.9}
+\renewcommand{\textfraction}{.08}
+\raggedbottom
+\newcommand{\R}{\mathbb R}
+\newcommand{\dd}{\,\mathrm d}
+\newcommand{\NMSE}{\operatorname{NMSE}}
+\title{Identification of Mathematical Models from Physical
+Observations Using Graph Representations and Neural PDEs}
+\author{}
+\date{}
+\begin{document}
+\maketitle
+\vspace{-2em}
+\begin{abstract}
+We study the recovery of governing equations and physical coefficients from sampled fields, curves and time series. A Neural PDE predicts typed expression graphs from measured values and their sampling coordinates. Constrained decoding produces candidate equations for numerical parameter estimation. Training combines structural labels with physical comparisons of a finite set of candidates. The synthetic collection contains 19 equation structures across eight measurement setups. On 727 held-out observations, the model produced 562 valid graphs, recovered 325 exact structures and supplied parameter estimates for 467 observations. Optional coefficient removal increased exact recovery to 343. In both variants, 406 responses met a normalized squared error threshold of 0.1. A classical circuit reproduced a fractional response closely, while every plate prediction failed decoding. These outcomes distinguish structural identification from response agreement. All evaluated structures occurred in training. Reconstruction used graphs inferred from the full observations.
+\end{abstract}
+\section{Introduction}
+A measured current can agree closely with the response of a classical circuit even when the generating law contains fractional derivatives. A stress curve can likewise provide little evidence for a weak term in a strain energy. In both cases a small response error leaves a structural question open. Which operations and dependencies in the generating equations have been recovered?
+
+Inverse problems relate measurements to a forward model and its unknown parameters \cite{tarantola}. When the equations are also unknown, one approach is to select a sparse combination of candidate differential terms \cite{rudy}. Weak formulations can move derivatives from noisy measurements to known test functions \cite{weak}. Here we separate the choice of mathematical expressions from the numerical estimation of their coefficients. This permits the same predictor to describe a scalar evolution equation, a system of conservation laws or a constitutive relation.
+
+We study supervised identification from synthetic measurements with known generating equations. A neural partial differential equation (Neural PDE) evolves an auxiliary field on a grid derived from the measurements. Its output specifies choices about the vertices and edges of an expression graph. The graph determines which physical equations can be fitted. We evaluate recovery of the expressions, the availability and accuracy of parameter estimates, and agreement with reserved measurements. The known generating equations allow these outcomes to be checked separately.
+
+\section{Problem statement}
+Given measurements of a physical system, we seek the equations that govern it and the values of their unknown coefficients. Consider a temperature field $u$ measured at several positions and times. Does the equation contain only a diffusion term, $u_t=\alpha\Delta_x u$, or is an additional heat loss term $-\beta u$ needed? Choosing the terms is part of \emph{structural identification}. Estimating the diffusivity $\alpha$ and, if present, the loss rate $\beta$ is \emph{parametric identification}.
+
+Different equations can produce similar measurements. We therefore evaluate the equation structure, coefficient estimates and reconstructed response separately.
+
+\subsection{Typed expression graphs}
+To specify what the structural predictor must recover, we represent each equation as a pair of expressions in a directed acyclic graph. In Figure~\ref{fig:graph}, the same field $u$ supplies both the time derivative and the spatial Laplacian. Multiplication by $\alpha$ completes the right side. The graph records where the coefficient enters the equation. Its numerical value remains unknown.
+
+Write $G=(V,E,\ell,A,\mathcal R)$. The vertices $V=\{1,\ldots,N\}$ are numbered so that each operand precedes the operation that uses it \cite{baydin}. An edge $(i,j,r)\in E$ supplies the expression at vertex $i<j$ to argument position $r$ of vertex $j$. Each position accepts at most one operand. Order matters because exchanging the arguments of subtraction reverses its sign. The label $\ell_j$ identifies a field, coefficient, constant, coordinate or operation. Attributes $A_j$ specify properties such as shape, coordinate dependence, differentiation axis and order.
+
+Each pair $(l_e,r_e)$ in the ordered list $\mathcal R$ identifies the roots of the left and right expressions of equation $e$. A separate map $\pi$, called the binding, links each measured quantity to a field or marks it as unbound. In the heat example, $\pi$ links the temperature measurements to $u$.
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=.90\linewidth]{figures/graph.pdf}
+\caption{Heat equation $u_t=\alpha\Delta_x u$. Arrows point from operands to operations.}
+\label{fig:graph}
+\end{figure}
+
+\subsection{The Neural PDE}
+The structural task is now to infer $G$ and $\pi$ from the observations. The Neural PDE uses the measured values, their locations and times, and known inputs such as an applied voltage. A mask identifies missing values before encoding. 
+
+The Neural PDE evolves a learned representation of the observations \cite{chen,haber}. Its eight-component hidden field $\mathbf h$ changes over computational time $\tau$ while the encoded observation $\mathbf e$ stays fixed. The evolution follows
+\[
+ \partial_\tau \mathbf h=D\Delta\mathbf h+\mathbf F_{\boldsymbol{\phi}}(\mathbf h,\mathbf e),\qquad \mathbf h(0)=\mathbf 0 .
+\]
+The function $\mathbf F_{\boldsymbol{\phi}}$ uses learned parameters $\boldsymbol{\phi}$ to update each site locally. The coefficient $D$ controls how neighbouring sites exchange information. Although both equations contain a Laplacian, $D$ governs the evolution of the hidden field, whereas $\alpha$ governs the diffusion of heat in physical time.
+
+At each step the network predicts probabilities for graph components and bindings from $\mathbf h$. In the heat example, the decoder can select multiplication as the right root for diffusion alone, or subtraction when heat loss is included. The resulting equation determines which coefficients to fit to the measurements.
+
+\section{Identification method}
+Figure~\ref{fig:procedure} traces one observation from generation to evaluation. A rejected graph ends the calculation for that prediction. A valid graph can also lack a compatible fitting procedure.
+\begin{figure}[htbp]
+\centering\includegraphics[width=\linewidth]{figures/procedure.pdf}
+\caption{Identification procedure, read clockwise from the upper left. The lower row begins only if the decoded equation admits a fit. Primary results use the original fit. A separate variant permits one reduction.}
+\label{fig:procedure}
+\end{figure}
+
+\subsection{Representation of observations}
+The sampling coordinates, the grid or mesh where applicable, and the number of components in each measured quantity determine the measurement setup. Missing entries are filled from the nearest measured sample in array index space, with zeros for a wholly missing block. Original availability masks remain available for scoring. Spatial traces are sampled at rounded, evenly spaced indices on $12\times12$ grids or $6^3$ for electromagnetic data. Plate nodes are mapped by nearest position to a $12\times12$ rectangle with occupancy determined by the triangular mesh. Grouped auxiliary values are averaged per load and broadcast. One-dimensional current and stress data use 64 sampled sites along time or stretch.
+
+For each of up to seven components, divide the sampled array by its root mean square $s$ floored at $10^{-12}$. At each site retain its normalized mean, first and last values, root mean square, root mean square of successive differences and $\log(1+s)$. A single-entry trace uses a gradient along the sampled curve for the change feature. Zero padding gives 42 channels. Three rescaled index coordinates in $[-1,1]$ with unused axes zeroed, a logarithmic span and eight indicators for the measurement setup give 54 channels. The span uses the time extent for regular grids and the first coordinate range otherwise. Measurement gaps and inactive neural sites therefore play different roles.
+
+\subsection{Neural PDE updates and graph predictions}
+On the unit grid, let $m_i\in\{0,1\}$ indicate whether site $i$ is active. For axial nearest neighbours $j\sim i$, the discrete Laplacian is
+\[
+ (\Delta_{\mathbf m}\mathbf h)_i=\sum_{j\sim i}m_im_j(\mathbf h_j-\mathbf h_i).
+\]
+Each active pair contributes opposite increments at its endpoints. No flux crosses holes or the outer boundary of the neural grid, even when the physical system is periodic.
+
+An affine map followed by $\tanh$ produces $\mathbf e_i\in\R^{16}$. The local term $\mathbf F_{\boldsymbol{\phi}}$ applies an affine map to the concatenated $(\mathbf h_i,\mathbf e_i)$, a 24-unit $\tanh$ layer and an affine output. Eight explicit Euler steps give
+\begin{equation}
+ \mathbf h_i^{k+1}=m_i\left[\mathbf h_i^k+0.4\left(0.2(\Delta_{\mathbf m}\mathbf h^k)_i+\mathbf F_{\boldsymbol{\phi}}(\mathbf h_i^k,\mathbf e_i)\right)\right],
+ \qquad k=0,\ldots,7 .
+ \label{eq:neural}
+\end{equation}
+The numerical constants refer to the neural grid. For pure diffusion, $2dD\Delta\tau\le1$ in dimension $d\le3$ ensures nonnegative averaging weights. This bound gives no stability guarantee for the learned local term.
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=\linewidth]{figures/network.pdf}
+\caption{The Neural PDE for one observation. The encoding stays fixed. After each update the same readout produces a complete set of graph predictions.}
+\label{fig:net}
+\end{figure}
+
+At each step the mean of $\mathbf h_i^k$ over active sites is projected through an affine map and $\tanh$ (Figure~\ref{fig:net}). This global vector predicts vertex and equation counts. Adding learned position embeddings and applying nonlinear transformations gives representations for 44 possible vertices. Categorical distributions over types and attributes are obtained by softmax.
+
+For consumer $j$ and port $r$, a learned query $\mathbf q_{jr}\in\R^{16}$ scores an earlier source $i$ with key $\boldsymbol{\kappa}_i\in\R^{16}$ by $\mathbf q_{jr}^{\mathsf T}\boldsymbol{\kappa}_i/4$. An additional learned score permits an empty port. At a fixed step the resulting source probabilities form a $44\times44\times8$ array $\mathbf P$ satisfying
+\[
+ \sum_i P_{ijr}=1-p_{jr}(\text{empty}).
+\]
+Separate global queries select equation roots and up to four bindings using the same keys. Each categorical distribution concerns a property of one graph. These probabilities do not assign a calibrated posterior to complete physical laws.
+
+\subsection{Supervision and training objective}
+For a batch of $B$ observations, the Neural PDE minimizes
+\begin{equation}
+ L=C_8+0.25L_{\rm intermediate}+0.01L_{\rm size}
+   +0.10L_{\rm pair}+0.30L_{\rm phys}+0.25L_{\rm red}.
+ \label{eq:loss}
+\end{equation}
+The first two terms teach the network to predict the known equation graph and its bindings. The next two penalize unnecessary vertices and inconsistent predictions. The last two use physical fits to compare candidate equations. The weights are fixed training settings. The experiment did not establish that they are optimal.
+
+\paragraph{Final prediction.}
+At step $k$, let $p_{ki}$ be the probability assigned to the correct category for choice $i$. For example, if the target vertex represents multiplication, $p_{ki}$ is the probability assigned to multiplication at that vertex. For a nonempty set $I$ of applicable choices in the batch, the mean cross-entropy is
+\[
+ H_k(I)=-\frac{1}{|I|}\sum_{i\in I}\log p_{ki},
+ \qquad H_k(\varnothing)=0 .
+\]
+The target graph determines which choices apply. Inactive vertices contribute nothing. We give equal weight to seven groups of choices:
+\[
+ C_k=\tfrac17\bigl(C_k^{\rm vertex\ count}+C_k^{\rm equation\ count}
+ +C_k^{\rm type}+C_k^{\rm attributes}+C_k^{\rm operands}
+ +C_k^{\rm roots}+C_k^{\rm bindings}\bigr).
+\]
+Counts, vertex types, roots and bindings each use $H_k$ over their own choices. For attributes, we compute $H_k$ separately for each applicable attribute with more than one possible value and average the results. For operands, we average the two values of $H_k$ for occupied and empty operation ports. This keeps the many empty ports from dominating the loss. The final prediction loss $C_8$ has the largest weight because step eight supplies the graph used for physical fitting.
+
+\paragraph{Intermediate predictions.}
+Each of the first seven steps predicts the same target graph. The loss
+\[
+ L_{\rm intermediate}=\frac17\sum_{k=1}^7 C_k
+\]
+gives each earlier step a direct training signal. It imposes no requirement that the predictions improve at every step.
+
+\paragraph{Graph size.}
+Let $P_a^{(8)}(N=n)$ be the final probability of predicting $n$ vertices for observation $a$. The penalty
+\[
+ L_{\rm size}=\frac{1}{44B}\sum_{a=1}^B\sum_{n=1}^{44} n\,P_a^{(8)}(N=n)
+\]
+discourages extra vertices. The inner sum is the expected vertex count. Dividing by the maximum count of 44 puts the penalty on a common scale.
+
+\paragraph{Consistency across observations.}
+Changing the diffusivity in the heat equation changes the temperature field but preserves the graph. We encourage similar predictions for such pairs. Let $\mathbf p_{afi}$ be the final probability vector for choice $i$ in prediction family $f$ for observation $a$. Let $I_f$ contain triples $(a,b,i)$ for linked observations $a,b$ with unchanged structure and a choice applicable to both. Then
+\[
+ L_{\rm pair}=\frac{1}{|\mathcal F|}\sum_{f\in\mathcal F}
+ \frac{1}{|I_f|}\sum_{(a,b,i)\in I_f}
+ \|\mathbf p_{afi}-\mathbf p_{bfi}\|_2^2 .
+\]
+The set $\mathcal F$ includes families with at least two possible outcomes and a nonempty $I_f$. Each attribute is a separate family. Operand comparisons include empty ports. The penalty is zero if there are no eligible comparisons. Pairs may differ in coefficients, experimental conditions, noise or missing values. Shuffled samples and changes of equation are excluded.
+
+\paragraph{Candidate equations and weights.}
+The last two terms use a finite set of candidates for each training observation. Each candidate $g$ consists of a graph and its bindings. We include the target and valid predictions from two previously trained structural models, both with and without decoding constraints. We also include one round of supported simplifications obtained by setting a coefficient to zero. Duplicate candidates are merged.
+
+Let $s_a(g)$ be the final structural loss computed for observation $a$ alone, using $g$ as the target. For each cost $d\in\{\mathrm{phys},\mathrm{red}\}$, let $S_{ad}$ contain the candidates with an available cost. Their weights are
+\[
+ w_{ad}(g)=\frac{\exp[-s_a(g)/0.25]}
+ {\sum_{g'\in S_{ad}}\exp[-s_a(g')/0.25]} .
+\]
+Candidates that agree more closely with the network predictions receive more weight. The scale $0.25$ controls how strongly differences in structural loss affect these weights.
+
+\newpage
+\enlargethispage{2\baselineskip}
+\paragraph{Physical agreement.}
+We fit each candidate on an initial part of the fitting interval and evaluate it on the remaining part of that interval. Let $e_a(g)$ be the normalized response error in~\eqref{eq:error} or the plate force residual in Appendix~\ref{app:fits}. At least two comparable, finite scores from successful or partially identifiable fits are required. Failed fits receive no weight. We use
+\[
+ c_{a,\rm phys}(g)=\frac{\log(1+\min\{e_a(g),20\})}{\log 21},
+ \qquad
+ L_{\rm phys}=\frac1B\sum_{a=1}^B\sum_{g\in S_{a,\rm phys}}
+ w_{a,\rm phys}(g)c_{a,\rm phys}(g).
+\]
+The logarithm reduces the influence of large errors, and the cap limits the cost to one. Minimizing this weighted mean favours equations that reproduce the measurements.
+
+\paragraph{Structural reduction.}
+The rule in Section~\ref{sec:reduction} compares an equation with a version that omits one term. For example, it can favour keeping or removing wave damping. Let $D_a$ count distinct pairs with a clear preference and $D_a(g)$ count those in which $g$ was disfavoured. Abstentions give no vote, and conflicting decisions exclude the pair. Only candidates in decisive pairs receive a cost:
+\[
+ c_{a,\rm red}(g)=\frac{D_a(g)}{D_a},
+ \qquad
+ L_{\rm red}=\frac1B\sum_{a=1}^B\sum_{g\in S_{a,\rm red}}
+ w_{a,\rm red}(g)c_{a,\rm red}(g).
+\]
+The size penalty favours fewer vertices. The reduction loss can favour the larger graph when the physical evidence supports keeping a term.
+
+\paragraph{How the candidate costs affect training.}
+An empty candidate set contributes zero. An observation contributes zero to both terms if neither cost varies by more than $10^{-6}$ among its eligible candidates. Both averages retain the full batch size $B$ in the denominator.
+
+For one observation and one cost, omit the indices $a,d$ and write $\bar c=\sum_g w(g)c(g)$. Differentiating the weights gives
+\[
+ \frac{\partial\bar c}{\partial s(g)}
+ =\frac{w(g)}{0.25}\bigl(\bar c-c(g)\bigr).
+\]
+For a candidate with below-average cost, decreasing its structural loss increases its weight and lowers the expected cost. The candidate graphs and numerical costs stay fixed during training. Gradients pass through the network predictions used to compute the weights.
+
+\subsection{Decoding and solver compatibility}
+The primary prediction uses step eight. Counts are selected by unique maxima. Admissible axes, arities and earlier sources restrict local choices. The decoder constructs typed expressions, checks equal shapes at paired roots and requires a shape-compatible field or an unbound choice for each binding. Unresolved ties or incompatible expressions can cause rejection. This single pass does not search exhaustively for a valid graph.
+
+For physical evaluation, dependencies are traced back from the equation roots. Scalar expressions are compiled into supported constant-coefficient terms. Other systems require equivalence of the reachable typed expressions to a supported solver specification under renaming, compatible bindings and a suitable observation domain. A type-correct wave expression with a time-dependent coefficient, for example, falls outside the scalar solver. These tests concern representability and solver availability. Existence and uniqueness of a physical solution require additional assumptions.
+
+\subsection{Estimating coefficients and reconstructing responses}
+For each compatible graph, the fitting procedure estimates the unknown coefficients from the first part of the observation. For scalar heat and wave equations, it projects the measured field onto spatial modes and fits the resulting equations by least squares. Section~\ref{sec:scalar} gives the derivation for the rectangular domains used in the experiments.
+
+Other physical systems require specialized solvers. Appendix~\ref{app:fits} details their constraints. Where predictions depend nonlinearly on the coefficients, the procedure minimizes a bounded residual norm \cite{fit} or profiles linear coefficients at given nonlinear parameters. The response at prescribed inputs is then evaluated using the fitted law. A plate instead supplies an equilibrium diagnostic on measured deformation.
+
+\subsection{Structural reduction by standardized coefficient testing}
+\label{sec:reduction}
+Consider a supported restriction $w_j=0$ that removes a term. A local least-squares approximation \cite{cov} uses residual vector $\mathbf r\in\R^n$ and Jacobian $\mathbf J_{\mathbf r}$ for $p$ parameters. When the scaled design has full rank, condition number below $10^4$ and $n>p$, the shared uncertainty calculation uses
+\[
+ \widehat{\boldsymbol{\Sigma}}=\frac{\|\mathbf r\|^2}{n-p}(\mathbf J_{\mathbf r}^\mathsf T\mathbf J_{\mathbf r})^+,\qquad
+ s_j=\max(\sqrt{\widehat\Sigma_{jj}},10^{-10}),
+\]
+where $+$ denotes a pseudoinverse. The approximation can be unreliable at a parameter bound.
+
+For two Gaussian approximations of variance $s_j^2$ and means $\widehat w_j$ and zero, every coupling has mean squared separation at least $\widehat w_j^2$ by Jensen's inequality. Translation attains the bound. Thus the quadratic Wasserstein distance divided by $s_j$ equals $|z_j|$, where $z_j=\widehat w_j/s_j$. The retention rule uses $|z_j|\ge2$ for signed terms and $z_j\ge2$ for nonnegative terms. This is a local decision rule with no assumed uniform significance level.
+
+A supported scalar restriction preserves the remaining terms and time order. Both equations are fitted and compared inside the fitting prefix. For a weak signed term, removal requires that the reduced model increase inner response NMSE by at most $0.01$. Greater deterioration favours retention. A weak coefficient near a nonnegative boundary, loss of rank or unreliable uncertainty can lead to abstention. Unsupported restrictions are excluded. The optional variant makes at most one deletion and refits on the full fitting portion. The original prediction remains the primary result.
+
+
+\section{Experimental design}
+The experiments use 19 equation structures across eight measurement setups. The following four subsections describe the equations chosen to generate the observations and the numerical methods used for each system.
+
+\subsection{Scalar evolution on a rectangle}\label{sec:scalar}
+On $\Omega=(0,L_x)\times(0,L_y)$ in local coordinates, the measured displacement $u$ or temperature $T$ satisfies
+\begin{equation}
+ u_{tt}=c^2\Delta u-2\gamma u_t,\qquad
+ T_t=\alpha\Delta T-\beta T .
+ \label{eq:scalar}
+\end{equation}
+Both fields vanish along the boundary. Each family includes a version with the loss term absent. Here $c$ is speed, $\gamma$ the damping rate, $\alpha$ diffusivity and $\beta$ the thermal decay rate. In dimensional coordinates their units are length per time, inverse time, squared length per time and inverse time, respectively. The stored normalized fields retain their recorded scales throughout.
+
+Initial displacement and velocity, or initial temperature, are prescribed by sine coefficients. For positive integers $m,n$, the product
+$\phi_{mn}=\sin(m\pi x/L_x)\sin(n\pi y/L_y)$
+has eigenvalue $\lambda_{mn}=\pi^2(m^2/L_x^2+n^2/L_y^2)$ under $-\Delta$. The generator samples modal solutions. A heat amplitude decays as $\exp[-(\alpha\lambda_{mn}+\beta)t]$. For a wave amplitude $q$, substitution gives
+\begin{equation}
+ q''+bq'+a\lambda_{mn}q=0,\qquad a=c^2,\quad b=2\gamma .
+ \label{eq:mode}
+\end{equation}
+Thus the coefficient of the fitted first derivative is twice the physical damping rate. The amplitude envelope in the underdamped case decays as $\exp(-\gamma t)$.
+
+\paragraph{Weak modal regression.}
+A discrete sine transform of the fitting frames ranks interior modes by mean squared amplitude, using zero at missing positions for ranking. Retain up to eight modes with power at least $0.012$ times the maximum. At each usable frame, least squares on available interior pixels estimates their amplitudes.
+
+On a time window $[t_0,t_1]$, put $\xi=2(t-t_0)/(t_1-t_0)-1$ and $\psi=(1-\xi^2)^3$. Since $\psi$ and $\psi'$ vanish at both ends, integrating~\eqref{eq:mode} by parts yields
+\begin{equation}
+ \int q\psi''\dd t=-a\lambda_{mn}\int q\psi\dd t+b\int q\psi'\dd t .
+ \label{eq:weak}
+\end{equation}
+All integrals cover the same window. The identity transfers both temporal derivatives to a known function. For heat, one integration gives $\int q\psi'\dd t=(\alpha\lambda_{mn}+\beta)\int q\psi\dd t$. A single heat mode thus constrains only one combination when both terms are unknown.
+
+Cubic interpolation of usable amplitudes and five-point Gaussian quadrature per sample interval evaluate the integrals. Windows span up to eight intervals with stride two. Stacking modes and windows gives a linear system $\mathbf X\mathbf w\simeq\mathbf y$. Column normalization precedes a singular-value rank check and bounded least squares. Singular values must exceed $\max(10^{-6}\sigma_{\max},10^{-12})$ to count toward rank. In~\eqref{eq:weak} the fit requires $a\ge0$ and allows signed $b$. It yields $|c|=\sqrt{\widehat a}$ and $\widehat\gamma=\widehat b/2$.
+
+For the wave, the modal state $\mathbf z=(q,q')^\mathsf T$ evolves by the exponential of
+$\left(\begin{smallmatrix}0&1\\-\widehat a\lambda_{mn}&-\widehat b\end{smallmatrix}\right)$
+times elapsed time. Fitting the initial state from prefix amplitudes and summing propagated modes reconstructs displacement independently of subsequent measured amplitudes.
+
+\subsection{Coupled fields}
+\paragraph{Acoustics.}
+On the periodic unit square, pressure $p$ and particle velocity $\mathbf v$ are measured from smooth initial fields. Spatial maps of bulk modulus $K$ and density $\rho$ enter the equations
+\[
+ p_t=-\frac{K}{B}\nabla\cdot\mathbf v-\frac{B'}{B}p,\qquad
+ \mathbf v_t=-\rho^{-1}\nabla p .
+\]
+The modulation is either $B=1$ or $B(t)=1+\epsilon\sin(2\pi ft+\varphi)$, with amplitude $\epsilon$, frequency $f$ and phase $\varphi$. The first equation follows by expanding $(Bp)_t=-K\nabla\cdot\mathbf v$. The generator differentiates periodic fields in Fourier space and advances the resulting system with the adaptive eighth-order DOP853 method.
+
+\paragraph{Compressible flow.}
+The measured conserved quantities on the unit square are density $\rho$, momentum $\mathbf m=\rho\mathbf v$ and total energy density $E$. They satisfy
+\[
+ \rho_t+\nabla\cdot\mathbf m=0,\quad
+ \mathbf m_t+\nabla\cdot(\mathbf m\otimes\mathbf v+p\mathbf I_2)=\mathbf 0,\quad
+ E_t+\nabla\cdot((E+p)\mathbf v)=0 .
+\]
+The usual perfect-gas pressure is $p=(\Gamma-1)(E-\|\mathbf m\|^2/(2\rho))$, where $\Gamma$ is the adiabatic index. A second, deliberately altered closure uses $p=(\Gamma-1)E$. The latter omits the kinetic energy correction. Smooth initial states evolve with outflow boundaries. A finite-volume discretization updates cell averages by net face flux \cite{leveque}. Fine cells are averaged onto the measurement grid.
+
+\paragraph{Viscous incompressible flow.}
+Velocity $\mathbf v$ is observed on the periodic square $[0,2\pi)^2$. The latent pressure $p$ and kinematic viscosity $\nu$ enter
+\[
+ \mathbf v_t+(\mathbf v\cdot\nabla)\mathbf v=\nu\Delta\mathbf v-\nabla p,
+ \qquad \nabla\cdot\mathbf v=0 .
+\]
+For planar vorticity $\zeta=\partial_x v_y-\partial_y v_x$, taking the curl removes pressure and gives $\zeta_t+\mathbf v\cdot\nabla\zeta=\nu\Delta\zeta$. A Fourier solver evolves the vorticity of divergence-free initial modes. For a periodic field $w$, differentiation uses $\widehat{\partial_j w}(\mathbf k)=\mathrm i k_j\widehat w(\mathbf k)$ at wave vector $\mathbf k$ \cite{fornberg}. This identity also supplies derivatives in several coefficient fits.
+
+\paragraph{Electromagnetic waves.}
+The recorded electric and magnetic amplitudes $\mathbf E,\mathbf H$ use a normalized field convention. With position in metres, time in seconds and vacuum wave speed $c_{\rm vac}$, the generator uses
+\[
+ \mathbf E_t=\frac{c_{\rm vac}}{\epsilon_r}\nabla\times\mathbf H,\qquad
+ \mathbf H_t=-\frac{c_{\rm vac}}{\mu_r}\nabla\times\mathbf E,\qquad
+ \nabla\cdot\mathbf E=\nabla\cdot\mathbf H=0 .
+\]
+Transverse plane waves \cite{em} on a periodic cube determine the initial state and subsequent samples. Relative permittivity $\epsilon_r$ varies and generating relative permeability $\mu_r$ equals one. Both fields are observed. Their normalized amplitudes do not specify an absolute electromagnetic energy scale.
+
+\subsection{Elasticity and constitutive response}
+\paragraph{Plane strain.}
+A perforated plate undergoes four prescribed load steps. For in-plane displacement $\mathbf u$ define $\mathbf F=\operatorname{diag}(\mathbf I_2+\nabla\mathbf u,1)$, $\mathbf C=\mathbf F^\mathsf T \mathbf F$ and $J=\det \mathbf F>0$. The modified invariants are
+\[
+ S_1=J^{-2/3}\operatorname{tr}\mathbf C-3,\qquad
+ S_2=\tfrac12 J^{-4/3}[(\operatorname{tr}\mathbf C)^2-\operatorname{tr}(\mathbf C^2)]-3 .
+\]
+The strain energy per reference volume is $W=D_1(J-1)^2+W_d$. The three deviatoric energies are
+\[
+ W_d=\begin{cases}
+ C_{10}S_1 &\text{neo-Hookean},\\
+ C_{10}S_1+C_{01}S_2 &\text{Mooney--Rivlin},\\
+ -(\mu J_m/2)\log(1-S_1/J_m)&\text{Gent},\quad S_1<J_m .
+ \end{cases}
+\]
+The stiffness coefficients and volumetric penalty $D_1$ have stress units in dimensional variables. The limiting invariant $J_m$ is dimensionless. The planar block $\mathbf P_\parallel$ of the first Piola stress $\mathbf P=\partial W/\partial\mathbf F$ satisfies $\nabla\cdot \mathbf P_\parallel=\mathbf 0$. Prescribed displacements constrain the loaded boundaries. Free boundaries carry zero traction. Finite elements impose the weak equilibrium condition \cite{fem} $\int_\Omega \mathbf P_\parallel:\nabla\mathbf w\dd\mathbf x=0$ for admissible test displacements $\mathbf w$ vanishing at prescribed degrees of freedom. The measured quantities are nodal displacements and grouped reactions.
+
+\paragraph{Uniaxial response.}
+Under incompressible extension with stretch $\lambda>0$, the two lateral stretches equal $\lambda^{-1/2}$. The resulting first invariant minus three is $S=\lambda^2+2/\lambda-3$. The truncated Yeoh family \cite{yeoh} has energy $C_{10}S+C_{20}S^2$, optionally omitting the quadratic term. The measured nominal stress is
+\begin{equation}
+ \sigma(\lambda)=(C_{10}+2C_{20}S)(2\lambda-2/\lambda^2).
+ \label{eq:stress}
+\end{equation}
+This is a static relation sampled at prescribed stretches. It requires no initial condition.
+
+\subsection{Electrical circuits}
+A prescribed voltage $V$ drives current $i$ from zero history. In the classical series circuit, latent charge $q$ obeys
+\[
+ q_t=i,\qquad V=Ri+Li_t+q/C_{\rm e}.
+\]
+Resistance $R$, inductance $L$ and capacitance $C_{\rm e}$ have units of ohms, henries and farads for voltage in volts and current in amperes. The fractional family replaces the last two terms by $L_f D_t^\delta i+Q^{-1}D_t^{-\alpha_f}i$. The positive orders $\delta,\alpha_f$ control differentiation and integration. The scales $L_f$ and $Q^{-1}$ have units $\Omega\,{\rm s}^{\delta}$ and $\Omega\,{\rm s}^{-\alpha_f}$. Both families allow omission of $Ri$.
+For step $h$ and order $r$ the causal Grünwald--Letnikov approximation \cite{gl} is
+\begin{equation}
+ D^r i(t_n)\simeq h^{-r}\sum_{j=0}^n(-1)^j\binom{r}{j}i(t_{n-j}).
+ \label{eq:gl}
+\end{equation}
+For a noninteger order $r$, the sum generally includes all previous current samples. The voltage at a given time therefore depends on past values of the current. The $j=0$ term contains the present current. Isolating this term gives a recurrence on a refined time grid. The resulting current is sampled at the measurement times.
+
+\subsection{Generation and partitioning}
+The synthetic collection comprises 2,575 observations in 456 groups. A group links a reference design to related observations. Physical interventions change a coefficient, a condition or the governing expression and require a new solution. Measurement interventions perturb an existing solution by noise, masking or local shuffling. Gaussian noise has standard deviation equal to the response block root mean square times a factor sampled log-uniformly from $[0.005,0.03]$. Masking independently removes entries with probability drawn from $[0.05,0.20]$. Shuffling uses a window of five and the same permutation across response blocks. Prescribed inputs remain unchanged.
+
+A group is accepted only if its required simulations pass their numerical and physical checks. These include comparisons under refinement and checks of equation balances where applicable. The compressible flow calculation uses a Courant factor of 0.4 and tests fine grids with 256 or 512 cells per direction against the preceding resolution after restriction. Circuit generation permits internal time refinement factors of 8, 16 and 32. Members of a group use a common accepted refinement. Thus the evaluation concerns numerically accepted designs.
+
+Whole groups are assigned to training (1,602 observations), validation (246) or evaluation (727). Interpolation uses new draws within the design ranges. Parameter extrapolation moves a selected active coefficient to a disjoint range. Condition extrapolation moves an experimental or sampling condition to a disjoint range. All generating structures in evaluation occur in training.
+
+\subsection{Training and comparisons}
+Training used AdamW \cite{adam} for 80 epochs with seed 42, learning rate $0.003$, weight decay $10^{-4}$, gradient norm cap 5 and batches of up to six whole groups. Every five epochs, validation measured the mean of within-group exact graph rates. The highest mean determined the checkpoint, with lower structural cross-entropy averaged over measurement setups breaking ties. Epoch 75 was selected for the primary model.
+
+Table~\ref{tab:coverage} gives the availability of distinct costs. Eligibility depends on the proposed candidates, numerical support and the outcome of the comparison. The two auxiliary losses therefore supply different amounts of information across systems.
+
+\begin{table}[htbp]
+\centering
+\caption{Training observations with a cost contrast. Each diagnostic counts observations with distinct eligible costs. A row may contribute to both diagnostics.}
+\label{tab:coverage}
+\begin{tabular}{lrrr}
+\toprule
+System & Training & Physical cost & Reduction cost\\\midrule
+Scalar equations &340&340&337\\
+Acoustics &166&15&0\\
+Euler &186&40&0\\
+Navier--Stokes &71&0&0\\
+Maxwell &77&0&0\\
+Plate &264&58&53\\
+Yeoh &166&76&69\\
+Circuit &332&198&192\\\midrule
+Total &1,602&727&651\\\bottomrule
+\end{tabular}
+\end{table}
+
+The direct comparison varies two choices. Setting $D=0$ in~\eqref{eq:neural} leaves independent local neural ordinary differential equations (ODEs) before pooling. Structural supervision omits the last two terms of~\eqref{eq:loss}. We call the full loss physical supervision for brevity. It adds both auxiliary terms simultaneously. A separate benchmark restricts prediction to a set of templates for each measurement setup. It uses a different readout and training procedure with stored physical costs. Its inference selects within the restricted set without fitting every candidate.
+
+\subsection{Evaluation criteria}
+A prediction is valid when decoding succeeds. Exact recovery requires identical canonical encodings of coordinates, vertex and equation counts, types, attributes, ordered operands and root pairs. This comparison preserves expression structure even when algebraic rearrangements would preserve the physical law. Binding accuracy measures the fraction of public quantities assigned to the correct canonical fields, including unbound choices. Root-pair accuracy requires both sides of a corresponding equation to match.
+
+For target set $A$ and predicted set $\widehat A$, define
+\[
+ F_1=\frac{2|A\cap\widehat A|}{\max(1,|A|+|\widehat A|)}.
+\]
+Vertex entries include canonical position, type and attributes. Edge entries include source, consumer and port. Scores are averaged over observations with zeros for rejected graphs. A linked pair counts as equal or changed only when both graphs are valid. Counts use all assigned pairs of the specified kind.
+
+Physical fitting uses the initial $\lfloor0.65n\rfloor$ of $n$ response samples, with minima of eight for scalar fields and five for stress curves. Plates use three of four loads. The inner reduction comparison repeats the split inside this fitting portion. Known inputs remain available. Importantly, the graph predictor sees the full observation, including the later response. Only the coefficient fit is isolated from the reserved response. This design measures conditional reconstruction.
+
+Parameter errors use exact graphs with correct bindings and eligible estimated quantities. For a nonzero reference $w$, relative error is $|\widehat w-w|/|w|$. Wave speed uses magnitude and acoustic maps use spatial means. Phase error is $|\operatorname{atan2}(\sin d,\cos d)|$ in radians for phase difference $d$. Fixed coefficients are excluded. Each parameter has its own eligible population.
+
+For each response block $b\in\mathcal B$, let $\mathbf y_b$ and $\widehat{\mathbf y}_b$ denote the measured and reconstructed values. The binary mask $\mathbf M_b$ selects available entries reserved for evaluation, and $\odot$ denotes entrywise multiplication. Define
+\begin{equation}
+ \NMSE=\frac{1}{|\mathcal B|}\sum_{b\in\mathcal B}
+ \frac{\|\mathbf M_b\odot(\widehat{\mathbf y}_b-\mathbf y_b)\|_2^2}
+ {\max(\|\mathbf M_b\odot \mathbf y_b\|_2^2,10^{-20})}.
+ \label{eq:error}
+\end{equation}
+Each block has equal weight. A response counts as meeting the reporting threshold if its score exists and is at most 0.1. Missing scores never qualify. Medians and 90th percentiles use finite scores of the stated kind. The plate equilibrium residual is separate from~\eqref{eq:error}.
+
+\section{Results}
+\subsection{Structural recovery and physical coverage}
+Table~\ref{tab:system} follows the primary Neural PDE through decoding, fitting and reconstruction. Exact recovery and the availability of estimates are separate outcomes. In particular, 148 inexact predictions yielded estimates. The mean vertex and ordered-edge $F_1$ scores were 0.628 and 0.587. Mean binding accuracy was 0.699 and root-pair accuracy was 0.493.
+
+\begin{table}[htbp]
+\centering
+\caption{Primary Neural PDE results. Each count uses all assigned observations in its row. Estimates include partial identification. The last column counts responses satisfying~\eqref{eq:error} at the stated threshold. The lower block partitions the same observations by experimental design.}
+\label{tab:system}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+System or design & Assigned & Valid & Exact & Estimates & $\NMSE\le0.1$\\\midrule
+Scalar equations&164&164&90&149&128\\
+Acoustics&90&85&58&74&51\\
+Euler&80&28&20&23&23\\
+Navier--Stokes&45&45&43&43&38\\
+Maxwell&34&34&34&34&22\\
+Plate&102&0&0&0&0\\
+Yeoh&60&60&35&60&60\\
+Circuit&152&146&45&84&84\\\midrule
+All systems&727&562&325&467&406\\\midrule
+Interpolation&218&175&105&155&134\\
+Parameter extrapolation&228&177&101&153&132\\
+Condition extrapolation&281&210&119&159&140\\\bottomrule
+\end{tabular}
+\end{table}
+
+Of the assigned observations, 165 failed decoding, 83 had unsupported graphs and 12 had rank-deficient fits. The fitting procedure reported 393 successful fits and 74 with partial identifiability. All 102 plate predictions failed decoding. In one recorded plate example, the proposed addition combined operands of incompatible shapes. This example identifies a specific failure mechanism without attributing all rejections to it.
+
+For 358 structure-preserving pairs, 268 had two valid graphs and 246 had equal predictions. Among 161 structure-changing pairs, 115 had two valid graphs, 55 produced different graphs and 21 recovered both endpoints exactly. A change in prediction alone therefore provides limited evidence of correct structural discrimination.
+
+% \subsection{Comparison of prediction methods}
+% Table~\ref{tab:methods} reports the four direct configurations and a separately trained benchmark. For each type of dynamics, the full objective produced more exact matches and more responses below or at the threshold than structural supervision alone. The number of valid graphs decreased in both comparisons. Among the physically supervised direct models the Neural ODE had more exact matches and qualifying responses than the Neural PDE.
+
+% \begin{table}[htbp]
+% \centering\small
+% \caption{Existing comparison on 727 observations per method. The response column uses $\NMSE\le0.1$. The final column gives exact graph counts after optional reduction. The last row uses a restricted output space.}
+% \label{tab:methods}
+% \begin{tabular}{lrrrrr}
+% \toprule
+% Dynamics and supervision & Valid & Exact & Estimates & Response & Reduced exact\\\midrule
+% Neural PDE, physical &562&325&467&406&343\\
+% Neural ODE, physical &562&348&502&438&355\\
+% Neural PDE, structural &574&318&465&401&328\\
+% Neural ODE, structural &586&335&459&389&336\\\midrule
+% Neural PDE, restricted templates &727&447&701&541&469\\\bottomrule
+% \end{tabular}
+% \end{table}
+
+\subsection{Parameter estimates and reconstructed responses}
+Table~\ref{tab:params} in Appendix~\ref{app:parameters} gives conditional errors for each physical quantity. The wave speed magnitude has a small median error, whereas the tails for several material coefficients are broad. In particular, all Maxwell graphs matched but the 90th percentile of relative permittivity error exceeded one. Even an exact structure leaves a numerical estimation problem.
+
+For 407 finite dynamical reconstructions the median NMSE was $3.49\times10^{-4}$ and the 90th percentile was $0.328$. Of these, 346 met the threshold. For 60 stress curves the corresponding values were $5.86\times10^{-31}$ and $4.67\times10^{-4}$, with all 60 qualifying. The near-zero median describes agreement on these synthetic curves at numerical precision.
+
+\subsection{Reduction and representative predictions}
+\setlength{\intextsep}{6pt}
+The reduction procedure recorded 299 retention decisions, 28 removals and 88 uncertain decisions at the coefficient level. It applied 28 deletions. Exact recovery increased from 325 to 343, while the response count remained 406. Equality of these counts does not imply identical individual errors.
+
+Figure~\ref{fig:wave} shows the distinction between predicting a term and using it in an equation. The subtraction enters the right side only at step seven. In this example the inner standardized distances were approximately $6.71\times10^3$ for $c^2$ and 0.316 for $2\gamma$. The rule retained the spatial term and removed damping. Both full-prefix fits gave a reserved NMSE near $4.25\times10^{-5}$. In a separate Yeoh example, a weak quadratic coefficient near its nonnegative boundary led to abstention.
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=.92\linewidth]{figures/wave.png}
+\caption{Recorded wave predictions grouped by neural step. Blue vertices denote fields, yellow vertices denote coefficients, the white vertex denotes a constant, green vertices denote operations and orange markers denote equation pairs. Subscripts index vertices. Faded branches are unreachable from the roots. The first six steps express an undamped wave. The last two include damping.}
+\label{fig:wave}
+\end{figure}
+
+Figure~\ref{fig:current} shows a classical RLC prediction for a circuit governed by fractional derivatives and integrals. The reconstructed current closely matches the measured current (reserved NMSE $6.07\times10^{-6}$). The reduction test retained resistance but cannot add fractional operators.
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=\linewidth]{figures/current.png}
+\caption{Recorded current for a fractional circuit and reconstruction from a classical equation under the prescribed voltage. The curves nearly coincide. Shading marks the samples reserved from coefficient estimation.}
+\label{fig:current}
+\end{figure}
+
+\clearpage
+\section{Conclusions}
+The Neural PDE recovered 325 exact graphs from 727 observations. Coefficient removal raised this count to 343 while 406 responses met the error threshold in each variant. The circuit example shows that a different equation can reproduce a measured trace. The plate failures show that decoding can prevent fitting entirely. Separate structural and physical evaluations reveal both limitations.
+
+\appendix
+\section{Physical fitting and numerical constraints}
+\label{app:fits}
+\paragraph{Acoustics.}
+At each location regress $\mathbf v_t$ on $-\nabla p$ for $1/\rho$. For a trial modulation, regress $-Bp_t-B'p$ on $\nabla\cdot\mathbf v$ for $K$. Both slopes are clipped to $[0.15,4]$ and smoothed periodically with a Gaussian of width 0.7 grid cells. The modulation fit minimizes the normalized pressure residual after this spatial fit, with $\epsilon\in[0,0.6]$, $f\in[0.3,4]$ in reciprocal recorded time and $\varphi\in[-7,7]$ radians. The forward solver uses the estimated maps and initial fields. Only spatial means enter the material error table.
+
+\paragraph{Flow.}
+For Euler data let $\mathbf U$ collect density, momentum and energy density. Write the flux as $\mathbf F_0+(\Gamma-1)\mathbf F_1$ using the selected pressure closure. On interior cells regress $-\partial_t \mathbf U-\nabla\cdot \mathbf F_0$ on $\nabla\cdot \mathbf F_1$ for momentum and energy, scaling each component by its root mean square target. Constrain $\Gamma-1$ to $[0.05,1]$ and evolve from the initial conserved fields. The Rusanov face flux has the form $(\mathbf F_L+\mathbf F_R-a_{\max}(\mathbf U_R-\mathbf U_L))/2$ in the face-normal direction, with a local bound on characteristic speeds $a_{\max}$ and edge extension for outflow. For viscous flow regress $\zeta_t+\mathbf v\cdot\nabla\zeta$ on $\Delta\zeta$ with $\nu\in[0.001,0.5]$ in simulation coordinates, then evolve the initial vorticity.
+
+\paragraph{Electromagnetism.}
+Regress $\mathbf E_t/c_{\rm vac}$ on $\nabla\times\mathbf H$ and $\mathbf H_t/c_{\rm vac}$ on $-\nabla\times\mathbf E$. The slope intervals are $[0.01,2]$ and $[0.01,3]$. Invert the slopes for $\epsilon_r$ and $\mu_r$. Although the generator fixes $\mu_r=1$, the regression estimates it. Fourier propagation of the initial fields uses the fitted material coefficients.
+
+\paragraph{Solid response.}
+For each triangle $e$ of area $A_e$ with linear shape functions $N_a$, assemble the nodal contributions $A_e\mathbf P_\parallel\nabla N_a$ from measured displacement and prescribed boundary values. Stack free force components and four grouped reactions, with target vector $\mathbf y$ formed from zeros and measured reactions. Divide each load's equations by the measured reaction norm floored at $10^{-8}$. Fit nonnegative stiffnesses on the first three loads. For Gent material, search over admissible $J_m$ while solving for the remaining coefficients at each trial. The final load supplies $\|\mathbf f-\mathbf y\|^2/\max(\|\mathbf y\|^2,10^{-12})$ for scaled assembled force vector $\mathbf f$. This diagnostic uses measured deformation. For the Yeoh curve solve nonnegative least squares with columns $S'$ and, where present, $2SS'$ from~\eqref{eq:stress}.
+
+\paragraph{Circuits.}
+The causal convolution in~\eqref{eq:gl} gives a lower triangular system for current. Fast convolution evaluates its inverse response. Bounded nonlinear least squares minimizes the current residual on selected available prefix samples, scaled by the measured current norm floored at $10^{-12}$. Positive scales use logarithmic coordinates. For fractional orders in $[0.65,1]$, a reference angular frequency $\omega_*=1/\sqrt{10^{-3}\times10^{-6}}\ {\rm rad\,s^{-1}}$ relates the optimized equivalent scales to $L_f=L\omega_*^{1-\delta}$ and $Q=C_{\rm e}\omega_*^{1-\alpha_f}$. Resistance, when present, lies in $[0.001,60]$ ohms. The full prescribed voltage drives reconstruction.
+
+\clearpage
+\section{Parameter errors by physical system}
+\label{app:parameters}
+Table~\ref{tab:params} retains separate summaries for each system. The symbols $\alpha,\beta,\gamma$ denote heat diffusivity, thermal decay and wave damping. The circuit orders $\alpha_f,\delta$ and Euler index $\Gamma$ refer to different quantities. Grouping by a shared symbol across systems would mix physically distinct estimates.
+
+\begin{table}[htbp]
+\centering\renewcommand{\arraystretch}{1.20}
+\caption{Errors conditional on exact graphs, correct bindings and eligible estimates. Each $n$ counts estimates of the named quantity. Errors are relative except for wrapped phase. No plate estimate qualified.}
+\label{tab:params}
+\begin{tabular}{llrrr}
+\toprule
+System & Quantity & $n$ & Median & 90th percentile\\\midrule
+Wave & $|c|$ &51&$6.91\times10^{-6}$&0.0497\\
+ & $\gamma$ &19&0.000216&0.164\\
+Heat & $\alpha$ &33&$3.88\times10^{-6}$&0.00132\\
+ & $\beta$ &28&$3.31\times10^{-5}$&0.220\\
+Acoustics & Mean $\rho$ &58&0.0109&1.03\\
+ & Mean $K$ &58&0.0165&0.462\\
+ & $\epsilon$ &22&0.0274&0.922\\
+ & $f$ &22&0.0184&0.547\\
+ & $\varphi$ (rad) &22&0.0406&0.834\\
+Euler & $\Gamma$ &20&0.0253&0.398\\
+Navier--Stokes & $\nu$ &43&0.000328&0.911\\
+Maxwell & $\epsilon_r$ &34&0.0147&1.68\\
+ & $\mu_r$ &34&0.0147&2.05\\
+Yeoh & $C_{10}$ &35&$3.98\times10^{-16}$&0.0145\\
+ & $C_{20}$ &30&$9.58\times10^{-15}$&0.259\\
+Circuit & $R$ &40&0.0287&0.0793\\
+ & $L$ &28&0.00102&0.00625\\
+ & $C_{\rm e}$ &28&0.000199&0.00457\\
+ & $L_f$ &17&0.0912&0.115\\
+ & $Q$ &17&0.0236&0.0737\\
+ & $\alpha_f$ &17&0.00419&0.0114\\
+ & $\delta$ &17&0.0107&0.0135\\
+\bottomrule
+\end{tabular}
+\end{table}
+\clearpage
+\bibliographystyle{plain}
+\bibliography{references}
+\end{document}

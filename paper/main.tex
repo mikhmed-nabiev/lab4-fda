@@ -11,7 +11,7 @@
 \newcommand{\NMSE}{\operatorname{NMSE}}
 \title{Identification of Mathematical Models from Physical
 Observations Using Graph Representations and Neural PDEs}
-\author{}
+\author{Muhammadsharif Nabiev}
 \date{}
 \begin{document}
 \maketitle
@@ -350,7 +350,7 @@ Total &1,602&727&651\\\bottomrule
 \end{tabular}
 \end{table}
 
-The direct comparison varies two choices. Setting $D=0$ in~\eqref{eq:neural} leaves independent local neural ordinary differential equations (ODEs) before pooling. Structural supervision omits the last two terms of~\eqref{eq:loss}. We call the full loss physical supervision for brevity. It adds both auxiliary terms simultaneously. A separate benchmark restricts prediction to a set of templates for each measurement setup. It uses a different readout and training procedure with stored physical costs. Its inference selects within the restricted set without fitting every candidate.
+% The direct comparison varies two choices. Setting $D=0$ in~\eqref{eq:neural} leaves independent local neural ordinary differential equations (ODEs) before pooling. Structural supervision omits the last two terms of~\eqref{eq:loss}. We call the full loss physical supervision for brevity. It adds both auxiliary terms simultaneously. A separate benchmark restricts prediction to a set of templates for each measurement setup. It uses a different readout and training procedure with stored physical costs. Its inference selects within the restricted set without fitting every candidate.
 
 \subsection{Evaluation criteria}
 A prediction is valid when decoding succeeds. Exact recovery requires identical canonical encodings of coordinates, vertex and equation counts, types, attributes, ordered operands and root pairs. This comparison preserves expression structure even when algebraic rearrangements would preserve the physical law. Binding accuracy measures the fraction of public quantities assigned to the correct canonical fields, including unbound choices. Root-pair accuracy requires both sides of a corresponding equation to match.
